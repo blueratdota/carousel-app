@@ -1,3 +1,6 @@
 node_modules
 dist
 .DS_Store
+
+# Scaffolded by the shadcn CLI (26MB, includes a local Postgres) — not used by this app
+.netlify

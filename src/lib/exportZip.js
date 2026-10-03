@@ -1,4 +1,4 @@
-// "Download all": renders every slide through the SAME renderCarousel/
+// Downloading slides: renders every slide through the SAME renderCarousel/
 // sliceSlides pipeline used by the continuous preview and the two-slide
 // bridge export, so the ZIP always matches what's on screen — no separate
 // export renderer, no DOM screenshotting.
@@ -20,43 +20,71 @@ function canvasToBlob(canvas, format) {
   });
 }
 
+// Numbered by the slide's real position in the carousel, not by its position
+// in the export, so slide 5 downloaded on its own is still slide-05 and a
+// partial export drops straight into the full set.
+export function slideFileName(stem, index, total, ext) {
+  return `${stem}-slide-${String(index + 1).padStart(String(total).length, '0')}.${ext}`;
+}
+
+function save(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // onProgress(message) is called with short human-readable status strings.
-export async function downloadAllSlides({ slides, bridges, aspectRatio, frameById, format, projectName, onProgress }) {
+// `indices` picks which slides to save (0-based, omitted = all).
+export async function downloadSlides({
+  slides,
+  bridges,
+  aspectRatio,
+  frameById,
+  format,
+  projectName,
+  indices,
+  slideWidth = EXPORT_SLIDE_WIDTH,
+  onProgress,
+}) {
   onProgress?.('Preparing images…');
 
+  // The whole carousel is rendered even when one slide is wanted: a bridge's
+  // pixels come from the spread it crosses, so a slide is only correct when
+  // its neighbours were drawn alongside it. Only the SLICES are filtered.
   const { master, slideW, slideH } = await renderCarousel({
     slides,
     bridges,
     aspectRatio,
     frameById,
-    slideWidth: EXPORT_SLIDE_WIDTH,
+    slideWidth,
   });
-  onProgress?.(`Rendering ${slides.length} slide${slides.length === 1 ? '' : 's'}…`);
   const canvases = sliceSlides(master, slideW, slideH, slides.length);
+  const picked = indices?.length ? [...indices].sort((a, b) => a - b) : canvases.map((_, i) => i);
+  onProgress?.(`Rendering ${picked.length} slide${picked.length === 1 ? '' : 's'}…`);
+
+  const ext = format === 'png' ? 'png' : 'jpg';
+  const stem = (projectName && sanitizeFilename(projectName)) || 'carousel';
+  const slideFile = (i) => slideFileName(stem, i, slides.length, ext);
+
+  // A single slide is a plain image download — wrapping one file in a ZIP only
+  // buys the user an unzip.
+  if (picked.length === 1) {
+    save(await canvasToBlob(canvases[picked[0]], format), slideFile(picked[0]));
+    onProgress?.('Download ready');
+    return;
+  }
 
   const { default: JSZip } = await import('jszip');
   const zip = new JSZip();
-  const ext = format === 'png' ? 'png' : 'jpg';
-  const pad = String(slides.length).length;
-
-  for (let i = 0; i < canvases.length; i++) {
-    onProgress?.(`Compressing slide ${i + 1} of ${canvases.length}…`);
-    const blob = await canvasToBlob(canvases[i], format);
-    const num = String(i + 1).padStart(pad, '0');
-    zip.file(`carousel-slide-${num}.${ext}`, blob);
+  for (let n = 0; n < picked.length; n++) {
+    onProgress?.(`Compressing slide ${n + 1} of ${picked.length}…`);
+    zip.file(slideFile(picked[n]), await canvasToBlob(canvases[picked[n]], format));
   }
 
   onProgress?.('Creating ZIP…');
-  const zipBlob = await zip.generateAsync({ type: 'blob' });
-
-  const safeName = projectName ? sanitizeFilename(projectName) : '';
-  const zipName = safeName ? `${safeName}-instagram-carousel.zip` : 'instagram-carousel.zip';
-
-  const url = URL.createObjectURL(zipBlob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = zipName;
-  a.click();
-  URL.revokeObjectURL(url);
+  save(await zip.generateAsync({ type: 'blob' }), `${stem}-instagram-carousel.zip`);
   onProgress?.('Download ready');
 }

@@ -16,6 +16,22 @@ spacing, image behavior, text support, and ratio adaptation for each frame.
   or `contain` (letterbox, no crop). All default to `cover` — it's the
   common case for a photo grid; `contain` is a per-image override the user
   picks later, not a frame concern.
+- **No two photo slots in a preset may overlap** (enforced by
+  `frames-v1.test.js`) — in a tiling layout an overlap is an arithmetic slip.
+  A frame that overlaps on purpose sets `allowOverlap: true`; the test then
+  requires that it *does* overlap, so the flag can't be copied on blindly.
+  Paint order is array order, so list the backdrop first.
+- An image slot may carry `mat: { pad, chin?, color? }` — a border around the
+  photo, painted by both renderers via `slotInnerRect()` in `imageEdit.js`.
+  `pad` is every edge, `chin` replaces it on the bottom edge (defaults to
+  `pad`), both as fractions of the **slot's own width**; `color` defaults to
+  white. The slot box is the *outer* card. Needed whenever a card sits over
+  another photo, since there is no white slide showing through to be the card.
+- An image slot may set `locked: true` to pin just that slot (a photo-over-photo
+  backdrop), where the frame-wide `lockedFrame` would freeze the card too.
+- A preset caption that must stack *above* a photo goes in `images` as a
+  `kind: 'text'` slot, not in `text`: `text` slots have no z-index in the
+  editor and paint under every photo.
 
 | # | Frame | Category | Slots | Default gap | Default margin | Text |
 |---|-------|----------|-------|-------------:|----------------:|------|

@@ -3,8 +3,9 @@ import Toolbar from './components/Toolbar.jsx';
 import SlideList from './components/SlideList.jsx';
 import Canvas from './components/Canvas.jsx';
 import FramePicker from './components/FramePicker.jsx';
-import BridgeEditor from './components/BridgeEditor.jsx';
 import CarouselPreview from './components/CarouselPreview.jsx';
+import { TooltipProvider } from '@/components/ui/tooltip';
+import useShortcuts from './lib/useShortcuts.js';
 
 export default function App() {
   const slides = useStore((s) => s.slides);
@@ -14,21 +15,26 @@ export default function App() {
   const selectSlide = useStore((s) => s.selectSlide);
   const slide = slides.find((s) => s.id === selectedSlideId) ?? slides[0];
 
+  useShortcuts();
+
   return (
-    <div className="h-screen flex flex-col">
-      <Toolbar />
-      <div className="flex-1 flex min-h-0">
-        <SlideList />
-        <Canvas
-          slides={slides}
-          selectedSlideId={slide?.id}
-          aspectRatio={aspectRatio}
-          onSelect={selectSlide}
-        />
-        <FramePicker slide={slide} />
+    <TooltipProvider delayDuration={300}>
+      <div className="h-screen flex flex-col">
+        <Toolbar />
+        <div className="flex-1 flex min-h-0">
+          <SlideList />
+          {/* Layers live inside the selected slide's card in the slide list, so
+              the canvas column is nothing but canvas. */}
+          <Canvas
+            slides={slides}
+            selectedSlideId={slide?.id}
+            aspectRatio={aspectRatio}
+            onSelect={selectSlide}
+          />
+          <FramePicker slide={slide} />
+        </div>
+        <CarouselPreview />
       </div>
-      <BridgeEditor />
-      <CarouselPreview />
-    </div>
+    </TooltipProvider>
   );
 }

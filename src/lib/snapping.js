@@ -3,6 +3,8 @@
 // Guides carry a `type` so the caller can render slide/center/grid/frame/
 // equal-spacing alignment lines differently.
 
+import { effectiveSlotBox, slideImageSlots } from './imageEdit.js';
+
 const GRID_LINES = [1 / 3, 2 / 3]; // rule-of-thirds, per slide
 
 function frameEdges(frame, offsetX) {
@@ -45,6 +47,85 @@ export function getStaticGuides(leftFrame, rightFrame) {
   xs.push(...left.xs, ...right.xs);
   ys.push(...left.ys, ...right.ys);
   return { xs, ys };
+}
+
+// Guides for dragging one photo layer inside a SINGLE slide: x and y both span
+// 0-1 (unlike the bridge spread above, where x spans 0-2).
+//
+// Two things matter here. The dragged layer is excluded — a box snapping to its
+// own edges would just pin itself in place. And every other layer contributes
+// its EFFECTIVE box, not the layout's original one, so layers snap to where they
+// have actually been dragged to rather than where the preset first put them.
+export function getSlotGuides(frame, slide, activeSlotId) {
+  const xs = [
+    { v: 0, type: 'edge' },
+    { v: 1, type: 'edge' },
+    { v: 0.5, type: 'center' },
+  ];
+  const ys = [
+    { v: 0, type: 'edge' },
+    { v: 1, type: 'edge' },
+    { v: 0.5, type: 'center' },
+  ];
+  for (const g of GRID_LINES) {
+    xs.push({ v: g, type: 'grid' });
+    ys.push({ v: g, type: 'grid' });
+  }
+  for (const slot of slideImageSlots(frame, slide)) {
+    if (slot.id === activeSlotId) continue;
+    const b = effectiveSlotBox(slot, slide.imageEdits?.[slot.id]);
+    xs.push(
+      { v: b.x, type: 'frame' },
+      { v: b.x + b.w, type: 'frame' },
+      { v: b.x + b.w / 2, type: 'frame-center' },
+    );
+    ys.push(
+      { v: b.y, type: 'frame' },
+      { v: b.y + b.h, type: 'frame' },
+      { v: b.y + b.h / 2, type: 'frame-center' },
+    );
+  }
+  return { xs, ys };
+}
+
+// Snaps whichever edges a resize handle actually moves, pinning the rest.
+// snapResize() above only ever snaps the right/bottom edges, which is right for
+// the bridge's single bottom-right handle but wrong for the eight-handle layer
+// box: dragging the north-west corner has to snap the top and left edges.
+export function snapResizeHandle(box, handle, staticGuides, thresholds) {
+  const guides = [];
+  let { x, y, w, h } = box;
+  if (handle.includes('e')) {
+    const hit = nearest(x + w, staticGuides.xs, thresholds.x);
+    if (hit) {
+      w = hit.v - x;
+      guides.push({ axis: 'x', at: hit.v, type: hit.type });
+    }
+  }
+  if (handle.includes('w')) {
+    const hit = nearest(x, staticGuides.xs, thresholds.x);
+    if (hit) {
+      w = x + w - hit.v;
+      x = hit.v;
+      guides.push({ axis: 'x', at: hit.v, type: hit.type });
+    }
+  }
+  if (handle.includes('s')) {
+    const hit = nearest(y + h, staticGuides.ys, thresholds.y);
+    if (hit) {
+      h = hit.v - y;
+      guides.push({ axis: 'y', at: hit.v, type: hit.type });
+    }
+  }
+  if (handle.includes('n')) {
+    const hit = nearest(y, staticGuides.ys, thresholds.y);
+    if (hit) {
+      h = y + h - hit.v;
+      y = hit.v;
+      guides.push({ axis: 'y', at: hit.v, type: hit.type });
+    }
+  }
+  return { x, y, w, h, guides };
 }
 
 // Ties go to whichever guide appears first in the list, so canvas/seam/

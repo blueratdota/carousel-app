@@ -17,12 +17,21 @@ export function stripPhotoData({ aspectRatio, slides, bridges }) {
     slides: slides.map((sl) => ({
       id: sl.id,
       frameId: sl.frameId,
+      // Pasted tiles are layout, not photo data — the boxes survive, and the
+      // `images: {}` below is what drops the photos that were in them.
+      extraSlots: sl.extraSlots ?? [],
       images: {},
       texts: sl.texts,
+      // Frame overrides and stacking order are layout, not photo data, so they
+      // survive here; zoom/pan/rotation belong to a specific photo and don't.
       imageEdits: Object.fromEntries(
         Object.entries(sl.imageEdits ?? {})
-          .filter(([, edit]) => edit.frameOverride)
-          .map(([slotId, edit]) => [slotId, { ...DEFAULT_IMAGE_EDIT, frameOverride: edit.frameOverride }]),
+          .filter(([, edit]) => edit.frameOverride || edit.zIndex)
+          .map(([slotId, edit]) => [
+            slotId,
+            // naturalAspect is measured from the photo, so it leaves with it.
+            { ...DEFAULT_IMAGE_EDIT, frameOverride: edit.frameOverride ?? null, zIndex: edit.zIndex ?? 0 },
+          ]),
       ),
     })),
     bridges: bridges.map((b) => ({
@@ -45,6 +54,7 @@ export function stripPhotoData({ aspectRatio, slides, bridges }) {
       panX: 0,
       panY: 0,
       fitMode: 'fill',
+      naturalAspect: null,
     })),
   };
 }

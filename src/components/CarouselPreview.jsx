@@ -1,6 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ASPECT_RATIOS, frameById, useStore } from '../store.js';
-import { EXPORT_SLIDE_WIDTH, renderCarousel, sliceSlides } from '../lib/renderCarousel.js';
+import { renderCarousel, sliceSlides } from '../lib/renderCarousel.js';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { cn } from 'cn';
 
 const SWIPE_THRESHOLD_RATIO = 0.2;
 
@@ -15,6 +27,7 @@ export default function CarouselPreview() {
   const bridges = useStore((s) => s.bridges);
   const aspectRatioId = useStore((s) => s.aspectRatio);
   const aspectRatio = ASPECT_RATIOS.find((r) => r.id === aspectRatioId);
+  const exportWidth = useStore((s) => s.exportWidth);
 
   const [frames, setFrames] = useState([]);
   const [index, setIndex] = useState(0);
@@ -33,21 +46,42 @@ export default function CarouselPreview() {
         bridges,
         aspectRatio,
         frameById,
-        slideWidth: EXPORT_SLIDE_WIDTH,
+        slideWidth: exportWidth,
       });
       if (token !== renderToken.current) return; // stale render, project changed mid-flight
       const canvases = sliceSlides(master, slideW, slideH, slides.length);
       setFrames(canvases.map((c) => c.toDataURL('image/png')));
     })();
-  }, [previewOpen, slides, bridges, aspectRatio]);
+  }, [previewOpen, slides, bridges, aspectRatio, exportWidth]);
 
   useEffect(() => {
     setIndex((i) => Math.min(i, Math.max(0, frames.length - 1)));
   }, [frames.length]);
 
-  if (!previewOpen) return null;
+  // Arrow keys page through the carousel — a preview you can only swipe by
+  // dragging is needlessly fiddly on a desktop.
+  useEffect(() => {
+    if (!previewOpen) return;
+    function onKey(e) {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      setDragX(0);
+      setIndex((i) => Math.max(0, Math.min(frames.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1))));
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [previewOpen, frames.length]);
 
-  const viewportHeight = 560;
+  // Fit the slide to the viewport rather than a fixed 560px, leaving room for
+  // the two nav buttons.
+  const viewportHeight = Math.max(
+    240,
+    Math.min(
+      560,
+      window.innerHeight * 0.68,
+      (window.innerWidth * 0.9 - 140) / (aspectRatio.w / aspectRatio.h),
+    ),
+  );
   const slideWidthPx = viewportHeight * (aspectRatio.w / aspectRatio.h);
   const gapPx = showGap ? 12 : 0;
   const slotWidth = slideWidthPx + gapPx;
@@ -76,32 +110,40 @@ export default function CarouselPreview() {
   }
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50" onClick={closePreview}>
-      <div className="bg-white rounded shadow-xl p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="flex justify-between items-center mb-3 gap-4">
-          <h2 className="text-sm font-semibold">Carousel preview ({frames.length || slides.length} slides)</h2>
-          <div className="flex items-center gap-3">
-            <label className="text-xs flex items-center gap-1 text-neutral-600">
-              <input type="checkbox" checked={showGap} onChange={(e) => setShowGap(e.target.checked)} />
-              Show Instagram-style gap
-            </label>
-            <button className="text-xs px-2 py-1 border rounded hover:bg-neutral-50" onClick={closePreview}>
-              Close
-            </button>
+    <Dialog open={previewOpen} onOpenChange={(open) => !open && closePreview()}>
+      {/* sm:max-w-* is required, not just max-w-*: DialogContent's base classes
+          carry `sm:max-w-sm`, and tailwind-merge treats a `sm:` utility and an
+          unprefixed one as separate groups, so a bare `max-w-none` leaves the
+          384px clamp in place. */}
+      <DialogContent className="w-auto max-w-[95vw] sm:max-w-[95vw] max-h-[95vh] overflow-auto" showCloseButton>
+        <DialogHeader className="flex-row items-center justify-between gap-6 pr-8">
+          <div>
+            <DialogTitle>Carousel preview</DialogTitle>
+            <DialogDescription>
+              Slide {index + 1} of {frames.length || slides.length} — drag or use ← → to swipe.
+            </DialogDescription>
           </div>
-        </div>
+          <div className="flex items-center gap-2">
+            <Switch id="preview-gap" checked={showGap} onCheckedChange={setShowGap} />
+            <Label htmlFor="preview-gap" className="text-xs text-muted-foreground">
+              Instagram-style gap
+            </Label>
+          </div>
+        </DialogHeader>
 
         <div className="flex items-center gap-2">
-          <button
-            className="text-lg px-2 py-1 border rounded disabled:opacity-30"
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Previous slide"
             disabled={index === 0}
             onClick={() => goTo(index - 1)}
           >
-            ←
-          </button>
+            <ChevronLeft />
+          </Button>
 
           <div
-            className="relative overflow-hidden border border-neutral-300 select-none touch-none"
+            className="relative overflow-hidden rounded-md border select-none touch-none"
             style={{ width: slideWidthPx, height: viewportHeight }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -127,26 +169,32 @@ export default function CarouselPreview() {
             </div>
           </div>
 
-          <button
-            className="text-lg px-2 py-1 border rounded disabled:opacity-30"
+          <Button
+            variant="outline"
+            size="icon"
+            aria-label="Next slide"
             disabled={index >= frames.length - 1}
             onClick={() => goTo(index + 1)}
           >
-            →
-          </button>
+            <ChevronRight />
+          </Button>
         </div>
 
-        <div className="flex justify-center gap-1.5 mt-3">
+        <div className="flex justify-center gap-1.5">
           {frames.map((_, i) => (
             <button
               key={i}
               onClick={() => goTo(i)}
-              className={`w-2 h-2 rounded-full ${i === index ? 'bg-blue-600' : 'bg-neutral-300'}`}
+              className={cn(
+                'h-2 rounded-full transition-all',
+                i === index ? 'w-5 bg-primary' : 'w-2 bg-muted-foreground/30 hover:bg-muted-foreground/60',
+              )}
               aria-label={`Go to slide ${i + 1}`}
+              aria-current={i === index}
             />
           ))}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
